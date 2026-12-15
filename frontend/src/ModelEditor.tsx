@@ -16,6 +16,7 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import { appPath } from './paths';
+import { formatExpression } from './expressionFormatter';
 
 type Adaptive = {
   initialValue: number;
@@ -754,51 +755,6 @@ Object.assign(functionHelp, {
   TO_NUMBER: { signature: 'TO_NUMBER(@text)', description: 'Converts numerical text to a number; invalid text produces an error.' },
   LEN: { signature: 'LEN(@text)', description: 'Returns the number of characters.' },
 });
-
-function expressionTokens(expression: string) {
-  return expression.match(/"(?:\\.|[^"\\])*"|@[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)?|>=|<=|==|!=|\bAND\b|\bOR\b|[A-Za-z_][A-Za-z0-9_]*|-?\d+(?:\.\d+)?|[(),+*/<>-]/gi) || [];
-}
-
-function formatExpression(expression: string) {
-  const tokens = expressionTokens(expression.trim());
-  if (!tokens.length) return expression.trim();
-  let output = '';
-  let depth = 0;
-  const functionStack: boolean[] = [];
-  const indent = () => '  '.repeat(depth);
-  const newline = () => {
-    output = `${output.trimEnd()}\n${indent()}`;
-  };
-  const word = (token: string) => /^[@A-Za-z0-9_".-]/.test(token);
-  tokens.forEach((token, index) => {
-    const previous = tokens[index - 1] || '';
-    if (token === '(') {
-      const isFunction = /^[A-Za-z_][A-Za-z0-9_]*$/.test(previous);
-      output = output.trimEnd() + '(';
-      functionStack.push(isFunction);
-      depth++;
-      if (isFunction) newline();
-    } else if (token === ')') {
-      const wasFunction = functionStack.pop() || false;
-      depth = Math.max(0, depth - 1);
-      if (wasFunction) newline();
-      output = output.trimEnd() + ')';
-    } else if (token === ',') {
-      output = output.trimEnd() + ',';
-      if (functionStack[functionStack.length - 1]) newline();
-      else output += ' ';
-    } else if (/^(AND|OR)$/i.test(token)) {
-      newline();
-      output += `${token.toUpperCase()} `;
-    } else if (/^(==|!=|>=|<=|>|<|\+|-|\*|\/)$/i.test(token)) {
-      output = `${output.trimEnd()} ${token} `;
-    } else {
-      if (output && !/[\s(]$/.test(output) && word(token) && word(previous)) output += ' ';
-      output += token;
-    }
-  });
-  return output.trim();
-}
 
 function expressionItemDescription(label: string, template: string) {
   const functionName = template.match(/^([A-Za-z_][A-Za-z0-9_]*)\s*\(/)?.[1]?.toUpperCase();

@@ -9,6 +9,7 @@
     "format:check": "prettier --check \"frontend/src/**/*.{ts,tsx,css}\" \"frontend/index.html\"",
     "preview": "vite preview",
     "test": "go test ./...",
+    "test:formatter": "node --test scripts/expression-formatter.test.cjs",
     "start": "go run ./cmd/server"
   },
   "dependencies": {
