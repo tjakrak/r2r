@@ -880,16 +880,16 @@ func (s *Store) CreateModel(model control.Model) (control.Model, error) {
 	if model.ChangeNote == "" || model.CreatedBy == "" {
 		return control.Model{}, errors.New("change note and author are required")
 	}
-	if strings.TrimSpace(model.FamilyID) == "" {
-		base := modelFamilyID(model.Name)
-		model.FamilyID = base
-		for suffix := 2; s.familyExists(model.FamilyID); suffix++ {
-			model.FamilyID = fmt.Sprintf("%s-%d", base, suffix)
+	// A new family's identity is server-generated and independent of its editable name.
+	// Ignore IDs supplied in a new-model payload (including imported JSON).
+	for {
+		bytes := make([]byte, 16)
+		if _, err := rand.Read(bytes); err != nil {
+			return control.Model{}, fmt.Errorf("generate model family ID: %w", err)
 		}
-	}
-	for _, existing := range s.config.Models {
-		if existing.FamilyID == model.FamilyID {
-			return control.Model{}, errors.New("model familyId already exists")
+		model.FamilyID = "model-" + hex.EncodeToString(bytes)
+		if !s.familyExists(model.FamilyID) {
+			break
 		}
 	}
 	model.Revision = 1
@@ -906,25 +906,6 @@ func (s *Store) CreateModel(model control.Model) (control.Model, error) {
 	model.CreatedAt = time.Now().UTC().Format(time.RFC3339)
 	s.config.Models = append(s.config.Models, model)
 	return model, s.persistModels(model)
-}
-
-func modelFamilyID(name string) string {
-	var builder strings.Builder
-	separator := false
-	for _, char := range strings.ToLower(strings.TrimSpace(name)) {
-		if char >= 'a' && char <= 'z' || char >= '0' && char <= '9' {
-			builder.WriteRune(char)
-			separator = false
-		} else if builder.Len() > 0 && !separator {
-			builder.WriteByte('-')
-			separator = true
-		}
-	}
-	id := strings.Trim(builder.String(), "-")
-	if id == "" {
-		return "control-model"
-	}
-	return id
 }
 
 func (s *Store) familyExists(familyID string) bool {

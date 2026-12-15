@@ -1,6 +1,7 @@
 package control
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -9,6 +10,32 @@ import (
 )
 
 func ptr(v float64) *float64 { return &v }
+
+func TestStaticDataSampleJSONOmitsLegacyLimit(t *testing.T) {
+	var sample DataSampleDefinition
+	if err := json.Unmarshal([]byte(`{"key":"rules","source":"static","limit":1}`), &sample); err != nil {
+		t.Fatal(err)
+	}
+	if sample.Limit != 1 {
+		t.Fatalf("legacy static limit was not read: %+v", sample)
+	}
+	encoded, err := json.Marshal(sample)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(encoded), `"limit"`) {
+		t.Fatalf("static sample JSON still has an unused limit: %s", encoded)
+	}
+	sample.Source = "sql"
+	encoded, err = json.Marshal(sample)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(encoded), `"limit":1`) {
+		t.Fatalf("SQL sample JSON lost its limit: %s", encoded)
+	}
+}
+
 func fixture() Model {
 	return Model{ID: "specific", FamilyID: "oxide", Name: "Oxide", Revision: 2, Status: "approved", Enabled: true, Indexes: map[string]IndexValues{"machine": {"ETCH-02"}, "action": {"OXIDE_ETCH"}, "material": {"OXIDE"}, "chamber": {"B"}}, Parameters: []ParameterDefinition{{Key: "wafer", Description: "Wafer ID", Source: "external", Definition: "waferId"}, {Key: "base_time", Description: "Base time", Unit: "s", Source: "constant", Definition: "54.5"}, {Key: "target", Description: "Target", Unit: "nm", Source: "constant", Definition: "100"}, {Key: "measured", Description: "Measured", Unit: "nm", Source: "sql", Definition: "SELECT value FROM metrology"}, {Key: "correction", Description: "Correction", Unit: "s", Source: "formula", Definition: "0.28 * (target - measured)"}, {Key: "history_max", Unit: "nm", Source: "data-sample", Definition: "MAX(history.thickness_nm)"}, {Key: "recipe_time", Unit: "s", Source: "formula", Definition: "base_time + correction + history_max", LSL: ptr(44), USL: ptr(80)}, {Key: "polish_time", Unit: "s", Source: "formula", Definition: "max(10, recipe_time * 0.4)"}}, DataSamples: []DataSampleDefinition{{Key: "history", Source: "sql", DataSourceID: "metrology", Query: "SELECT thickness_nm FROM history", Limit: 10}}, Outputs: []string{"recipe_time", "polish_time"}}
 }
@@ -623,7 +650,7 @@ func TestStaticDataSampleResolvesWithoutDatabase(t *testing.T) {
 			{"target": 95.0, "enabled": true, "operation": "ETCH"},
 			{"target": 105.0, "enabled": false, "operation": "POLISH"},
 		},
-		Limit: 10,
+		Limit: 1, // Legacy static-table limits must not hide later rows.
 	}}
 	model.Parameters = []ParameterDefinition{
 		{Key: "maximum", Source: "data-sample", Definition: "MAX(limits.target)"},
@@ -643,6 +670,16 @@ func TestStaticDataSampleResolvesWithoutDatabase(t *testing.T) {
 	}
 	if len(samples["limits"]) != 2 {
 		t.Fatalf("static rows were not resolved: %+v", samples)
+	}
+	model.DataSamples[0].Limit = 0
+	if err := ValidateModel(model); err != nil {
+		t.Fatalf("static tables should not require a record limit: %v", err)
+	}
+	_, suppliedSamples, _, err := ResolveModel(model, nil, nil, map[string][]map[string]interface{}{
+		"limits": model.DataSamples[0].Rows,
+	}, nil, nil, nil)
+	if err != nil || len(suppliedSamples["limits"]) != 2 {
+		t.Fatalf("supplied static rows should not be limited: %+v, %v", suppliedSamples, err)
 	}
 }
 

@@ -14,7 +14,7 @@ var lookupColumnReference = regexp.MustCompile(`@([A-Za-z_][A-Za-z0-9_]*)\.([A-Z
 var lookupReference = regexp.MustCompile(`@([A-Za-z_][A-Za-z0-9_]*)`)
 
 func parseLookupExpression(expression string) (*ast.CallExpr, string, error) {
-	normalized := lookupBooleanWord.ReplaceAllStringFunc(expression, func(value string) string {
+	normalized := lookupBooleanWord.ReplaceAllStringFunc(normalizeExpressionLineBreaks(expression), func(value string) string {
 		if strings.EqualFold(strings.TrimSpace(value), "AND") {
 			return " && "
 		}

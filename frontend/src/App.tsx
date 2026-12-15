@@ -102,10 +102,10 @@ type DataSample = {
   description?: string;
   source: 'sql' | 'static';
   dataSourceId?: string;
-  query: string;
+  query?: string;
   columns?: DataSampleColumn[];
   rows?: Record<string, string | number | boolean | null>[];
-  limit: number;
+  limit?: number;
 };
 type Source = {
   id: string;
@@ -1703,6 +1703,11 @@ function Documentation() {
                 <strong>Math functions</strong>
                 <span>Combine supported functions with normal arithmetic.</span>
                 <pre>{`ROUND(ABS(@target_cd - @measured_cd), 3)`}</pre>
+              </article>
+              <article>
+                <strong>Aggregate supplied values</strong>
+                <span>Pass two or more comma-separated expressions without brackets. Numerical functions ignore NULL; COUNT counts non-NULL values of any type.</span>
+                <pre>{`MIN(@target_cd - 3, 5, @measured_cd + 5)\nAVG(@first, @second, @third)\nCOUNT(@recipe, @fallback, "default")`}</pre>
               </article>
               <article>
                 <strong>String functions</strong>
@@ -4461,7 +4466,7 @@ function ModelDrawer({
                         <strong>{sample.key}</strong>
                         <code>{sample.description || 'No description'}</code>
                       </div>
-                      <span>{sample.limit} rows</span>
+                      <span>{sample.source === 'static' ? 'Static table' : `${sample.limit} rows max`}</span>
                       <small>
                         {sample.source === 'static'
                           ? `${sample.rows?.length || 0} static rows`

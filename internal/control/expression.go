@@ -14,7 +14,7 @@ import (
 var formulaParameterReference = regexp.MustCompile(`@([A-Za-z_][A-Za-z0-9_]*)`)
 
 func normalizeFormulaReferences(expression string) string {
-	return formulaParameterReference.ReplaceAllString(expression, "$1")
+	return formulaParameterReference.ReplaceAllString(normalizeExpressionLineBreaks(expression), "$1")
 }
 
 func ExpressionDependencies(expression string) (parameters []string, samples []string, err error) {
@@ -296,16 +296,11 @@ func evalNode(node ast.Expr, vars map[string]float64, samples map[string][]map[s
 func evalNumericFunction(function string, args []float64) (float64, error) {
 	name := strings.ToLower(function)
 	switch name {
-	case "min":
-		if len(args) != 2 {
-			return 0, fmt.Errorf("min requires two arguments")
+	case "min", "max", "avg", "median", "range", "stdev", "sum", "count":
+		if len(args) < 2 {
+			return 0, fmt.Errorf("%s requires at least two numerical arguments", name)
 		}
-		return math.Min(args[0], args[1]), nil
-	case "max":
-		if len(args) != 2 {
-			return 0, fmt.Errorf("max requires two arguments")
-		}
-		return math.Max(args[0], args[1]), nil
+		return aggregateNumericValues(name, args)
 	case "abs":
 		if len(args) != 1 {
 			return 0, fmt.Errorf("abs requires one argument")
@@ -445,6 +440,10 @@ func aggregateSample(function string, selector *ast.SelectorExpr, samples map[st
 		if raw == nil {
 			continue
 		}
+		if function == "count" {
+			values = append(values, 1)
+			continue
+		}
 		value, err := numberValue(raw)
 		if err != nil {
 			return 0, fmt.Errorf("data sample %s.%s contains a non-numeric value", sampleID.Name, selector.Sel.Name)
@@ -457,12 +456,24 @@ func aggregateSample(function string, selector *ast.SelectorExpr, samples map[st
 	if len(values) == 0 {
 		return 0, fmt.Errorf("data sample %s.%s has no non-NULL numeric values", sampleID.Name, selector.Sel.Name)
 	}
-	result := values[0]
 	switch function {
 	case "first":
 		return values[0], nil
 	case "last":
 		return values[len(values)-1], nil
+	}
+	return aggregateNumericValues(function, values)
+}
+
+func aggregateNumericValues(function string, values []float64) (float64, error) {
+	if function == "count" {
+		return float64(len(values)), nil
+	}
+	if len(values) == 0 {
+		return 0, fmt.Errorf("%s has no non-NULL numeric values", strings.ToUpper(function))
+	}
+	result := values[0]
+	switch function {
 	case "max":
 		for _, value := range values[1:] {
 			result = math.Max(result, value)
@@ -507,7 +518,7 @@ func aggregateSample(function string, selector *ast.SelectorExpr, samples map[st
 		}
 		result = math.Sqrt(variance / float64(len(values)))
 	default:
-		return 0, fmt.Errorf("function %q is not a data sample aggregate", function)
+		return 0, fmt.Errorf("function %q is not an aggregate", function)
 	}
 	return result, nil
 }

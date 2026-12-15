@@ -1,6 +1,7 @@
 package control
 
 import (
+	"math"
 	"strings"
 	"testing"
 )
@@ -24,6 +25,26 @@ func TestTypedExpressionSupportsConditionsReferencesAndLookups(t *testing.T) {
 	}
 	if value != "A" {
 		t.Fatalf("expected A, got %#v", value)
+	}
+}
+
+func TestTypedExpressionSupportsMultilineIf(t *testing.T) {
+	model := expressionTestModel()
+	expression := "IF(@rework,\n  @base,\n  0\n)"
+	refs := map[string]string{"rework": "boolean", "base": "number"}
+	if err := ValidateTypedExpression(expression, "number", model, refs); err != nil {
+		t.Fatalf("multiline IF should validate: %v", err)
+	}
+	dependencies, _, err := TypedExpressionDependencies(expression)
+	if err != nil || len(dependencies) != 2 {
+		t.Fatalf("multiline IF dependencies should parse, got %#v, %v", dependencies, err)
+	}
+	value, err := EvaluateTypedExpression(expression, "number", model, map[string]interface{}{"rework": true}, map[string]interface{}{"base": float64(2)}, nil)
+	if err != nil || value != float64(2) {
+		t.Fatalf("multiline IF should evaluate to 2, got %#v, %v", value, err)
+	}
+	if err := ValidateTypedExpression("IF(@rework, \"one\ntwo\", \"three\")", "string", model, refs); err == nil {
+		t.Fatal("a literal newline inside quoted text should still be invalid")
 	}
 }
 
@@ -92,6 +113,60 @@ func TestTypedExpressionSupportsAggregateMathAndStringFunctions(t *testing.T) {
 	}
 	if _, err := EvaluateTypedExpression(`ROUND(12.3, 1.5)`, "number", model, nil, nil, rows); err == nil || !strings.Contains(err.Error(), "whole number") {
 		t.Fatalf("expected non-integer decimal places to fail, got %v", err)
+	}
+}
+
+func TestAggregateFunctionsAcceptValueListsAndSampleColumns(t *testing.T) {
+	model := expressionTestModel()
+	refs := map[string]string{"base": "number", "temperature": "number", "missing_number": "number", "missing_text": "string"}
+	values := map[string]interface{}{"base": float64(2), "temperature": float64(4), "missing_number": nil, "missing_text": nil}
+	rows := map[string][]map[string]interface{}{"rules": {{"threshold": float64(1), "recipe": "A"}, {"threshold": float64(3), "recipe": "B"}, {"threshold": float64(8), "recipe": nil}}}
+	cases := []struct {
+		expression string
+		want       float64
+	}{
+		{`MIN(@base - 3, 5, @temperature + 5)`, -1},
+		{`MAX(@base - 3, 5, @temperature + 5)`, 9},
+		{`AVG(1, 2, 3)`, 2},
+		{`MEDIAN(9, 1, 5)`, 5},
+		{`RANGE(9, 1, 5)`, 8},
+		{`STDEV(1, 2, 3)`, math.Sqrt(2.0 / 3.0)},
+		{`SUM(1, 2, 3)`, 6},
+		{`COUNT("A", @missing_text, true)`, 2},
+		{`AVG(1, @missing_number, 3)`, 2},
+		{`COUNT(@missing_number, @missing_text)`, 0},
+		{`MIN(@rules.threshold)`, 1},
+		{`AVG(@rules.threshold)`, 4},
+		{`COUNT(@rules.threshold)`, 3},
+		{`COUNT(@rules.recipe)`, 2},
+	}
+	for _, test := range cases {
+		t.Run(test.expression, func(t *testing.T) {
+			if err := ValidateTypedExpression(test.expression, "number", model, refs); err != nil {
+				t.Fatalf("validation failed: %v", err)
+			}
+			got, err := EvaluateTypedExpression(test.expression, "number", model, nil, values, rows)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if math.Abs(got.(float64)-test.want) > 1e-12 {
+				t.Fatalf("got %v, want %v", got, test.want)
+			}
+		})
+	}
+	for _, expression := range []string{`MIN(1)`, `MAX(1)`, `AVG(1)`, `MEDIAN(1)`, `RANGE(1)`, `STDEV(1)`, `SUM(1)`, `COUNT(1)`} {
+		if err := ValidateTypedExpression(expression, "number", model, refs); err == nil {
+			t.Errorf("%s should require at least two arguments", expression)
+		}
+	}
+	if err := ValidateTypedExpression(`MIN("A", 2)`, "number", model, refs); err == nil {
+		t.Fatal("MIN should reject text values")
+	}
+	if _, err := EvaluateTypedExpression(`MIN(@missing_number, @missing_number)`, "number", model, nil, values, rows); err == nil {
+		t.Fatal("MIN should fail when all values are NULL")
+	}
+	if value, err := Evaluate(`SUM(1, 2, 3)`, nil); err != nil || value != 6 {
+		t.Fatalf("legacy numerical expressions should also accept value lists: %v, %v", value, err)
 	}
 }
 

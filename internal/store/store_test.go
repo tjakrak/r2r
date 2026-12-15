@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -315,8 +316,31 @@ func TestCreateModelStartsAsDraft(t *testing.T) {
 	if created.Revision != 1 || created.Status != "draft" || created.Enabled {
 		t.Fatalf("bad initial model: %+v", created)
 	}
-	if created.FamilyID != "new-model" || created.ID != "new-model-r1" {
+	if !regexp.MustCompile(`^model-[0-9a-f]{32}$`).MatchString(created.FamilyID) || created.ID != created.FamilyID+"-r1" {
 		t.Fatalf("expected generated internal identifiers, got %+v", created)
+	}
+}
+
+func TestCreateModelsWithSameNameHaveDistinctGeneratedIDs(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	if err := os.WriteFile(path, []byte(`{"models":[]}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, err := s.CreateModel(control.Model{Name: "Same name", FamilyID: "caller-id", CreatedBy: "ME", ChangeNote: "First"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := s.CreateModel(control.Model{Name: "Same name", FamilyID: "caller-id", CreatedBy: "ME", ChangeNote: "Second"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.FamilyID == second.FamilyID || first.FamilyID == "caller-id" || second.FamilyID == "caller-id" ||
+		first.ID != first.FamilyID+"-r1" || second.ID != second.FamilyID+"-r1" {
+		t.Fatalf("new model identities must be generated and distinct: %+v, %+v", first, second)
 	}
 }
 

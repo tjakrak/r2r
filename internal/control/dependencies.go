@@ -163,16 +163,14 @@ func BuildDependencyGraph(model Model) (DependencyGraph, error) {
 			return graph, fmt.Errorf("name %q is used by both a parameter and a data sample", key)
 		}
 		sampleIDs[normalized] = "sample:" + key
-		properties := []DependencyProperty{
-			{Label: "Source", Value: sample.Source},
-			{Label: "Record limit", Value: sample.Limit},
-		}
+		properties := []DependencyProperty{{Label: "Source", Value: sample.Source}}
 		if sample.Source == "static" {
 			properties = append(properties,
 				DependencyProperty{Label: "Rows", Value: len(sample.Rows)},
 			)
 		} else {
 			properties = append(properties,
+				DependencyProperty{Label: "Record limit", Value: sample.Limit},
 				DependencyProperty{Label: "Data source", Value: sample.DataSourceID},
 				DependencyProperty{Label: "Query", Value: sample.Query},
 			)

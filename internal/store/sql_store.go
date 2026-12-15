@@ -456,13 +456,45 @@ func (s *Store) persistModels(models ...control.Model) error {
 		return s.persist()
 	}
 	return s.sqlTransaction(func(ctx context.Context, tx *sql.Tx) error {
+		families := make(map[string]struct{}, len(models))
 		for _, m := range models {
 			if err := saveModelSQL(ctx, tx, m); err != nil {
+				return err
+			}
+			families[m.FamilyID] = struct{}{}
+		}
+		for familyID := range families {
+			selected, ok := displayedFamilyModel(s.config.Models, familyID)
+			if !ok {
+				continue
+			}
+			_, err := tx.ExecContext(ctx, `UPDATE PCS.MODEL_FAMILIES
+				SET NAME=@p2 WHERE FAMILY_ID=@p1 AND NAME<>@p2`, familyID, selected.Name)
+			if err != nil {
 				return err
 			}
 		}
 		return nil
 	})
+}
+
+// Match the revision shown for each family in the Control models list.
+// A draft rename must not replace the approved model's displayed name.
+func displayedFamilyModel(models []control.Model, familyID string) (control.Model, bool) {
+	priority := map[string]int{"approved": 4, "pending_approval": 3, "draft": 2, "superseded": 1}
+	var selected control.Model
+	found := false
+	for _, model := range models {
+		if model.FamilyID != familyID {
+			continue
+		}
+		if !found || priority[model.Status] > priority[selected.Status] ||
+			(priority[model.Status] == priority[selected.Status] && model.Revision > selected.Revision) {
+			selected = model
+			found = true
+		}
+	}
+	return selected, found
 }
 
 func (s *Store) saveFolderSQL(folder ModelFolder) error {

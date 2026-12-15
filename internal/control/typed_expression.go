@@ -14,7 +14,7 @@ import (
 )
 
 func parseTypedExpression(expression string) (ast.Expr, error) {
-	normalized := lookupBooleanWord.ReplaceAllStringFunc(expression, func(value string) string {
+	normalized := lookupBooleanWord.ReplaceAllStringFunc(normalizeExpressionLineBreaks(expression), func(value string) string {
 		if strings.EqualFold(strings.TrimSpace(value), "AND") {
 			return " && "
 		}
@@ -164,12 +164,36 @@ func evalTypedNode(node ast.Expr, model Model, context, values map[string]interf
 		if name == "FIRST" || name == "NTH" || name == "LAST" {
 			return EvaluateSampleValue(text, samples)
 		}
-		if name == "AVG" || name == "MEDIAN" || name == "RANGE" || name == "STDEV" || name == "SUM" || name == "COUNT" ||
-			((name == "MIN" || name == "MAX") && len(n.Args) == 1 && isSelector(n.Args[0])) {
+		if isAggregateFunction(name) && len(n.Args) == 1 && isSelector(n.Args[0]) {
 			return EvaluateWithSamples(text, numericValues(valuesAndContext(values, context)), samples)
 		}
+		if isAggregateFunction(name) {
+			if len(n.Args) < 2 {
+				return nil, fmt.Errorf("%s requires at least two arguments", name)
+			}
+			numbers := make([]float64, 0, len(n.Args))
+			for _, argument := range n.Args {
+				value, err := evalTypedNode(argument, model, context, values, samples)
+				if err != nil {
+					return nil, err
+				}
+				if value == nil {
+					continue
+				}
+				if name == "COUNT" {
+					numbers = append(numbers, 1)
+					continue
+				}
+				number, err := numberValue(value)
+				if err != nil {
+					return nil, fmt.Errorf("%s requires numerical arguments", name)
+				}
+				numbers = append(numbers, number)
+			}
+			return aggregateNumericValues(strings.ToLower(name), numbers)
+		}
 		switch name {
-		case "ABS", "CEIL", "COS", "EXP", "FLOOR", "LOG", "ROUND", "SIN", "SQRT", "TAN", "POW", "MIN", "MAX":
+		case "ABS", "CEIL", "COS", "EXP", "FLOOR", "LOG", "ROUND", "SIN", "SQRT", "TAN", "POW":
 			args := make([]float64, 0, len(n.Args))
 			for _, argument := range n.Args {
 				value, err := evalTypedNode(argument, model, context, values, samples)
@@ -655,10 +679,13 @@ func inferTypedNode(node ast.Expr, model Model, refs map[string]string) (string,
 			}
 			return typ, nil
 		}
-		if name == "FIRST" || name == "NTH" || name == "LAST" || name == "AVG" || name == "MEDIAN" || name == "RANGE" || name == "STDEV" || name == "SUM" || name == "COUNT" || ((name == "MIN" || name == "MAX") && len(n.Args) > 0 && isSelector(n.Args[0])) {
+		if name == "FIRST" || name == "NTH" || name == "LAST" || (isAggregateFunction(name) && len(n.Args) == 1 && isSelector(n.Args[0])) {
 			return SampleExpressionType(text, model.DataSamples)
 		}
-		if name == "ABS" || name == "CEIL" || name == "COS" || name == "EXP" || name == "FLOOR" || name == "LOG" || name == "ROUND" || name == "SIN" || name == "SQRT" || name == "TAN" || name == "POW" || name == "MIN" || name == "MAX" {
+		if name == "ABS" || name == "CEIL" || name == "COS" || name == "EXP" || name == "FLOOR" || name == "LOG" || name == "ROUND" || name == "SIN" || name == "SQRT" || name == "TAN" || name == "POW" || isAggregateFunction(name) {
+			if isAggregateFunction(name) && len(n.Args) < 2 {
+				return "", fmt.Errorf("%s requires at least two arguments", name)
+			}
 			if len(n.Args) == 0 {
 				return "", fmt.Errorf("%s needs at least one numerical argument", name)
 			}
@@ -670,7 +697,7 @@ func inferTypedNode(node ast.Expr, model Model, refs map[string]string) (string,
 				if err != nil {
 					return "", err
 				}
-				if typ != "number" {
+				if name != "COUNT" && typ != "number" {
 					return "", fmt.Errorf("%s requires numerical arguments", name)
 				}
 			}
@@ -722,6 +749,14 @@ func inferTypedNode(node ast.Expr, model Model, refs map[string]string) (string,
 		}
 	}
 	return "", fmt.Errorf("unsupported expression")
+}
+
+func isAggregateFunction(name string) bool {
+	switch name {
+	case "MIN", "MAX", "AVG", "MEDIAN", "RANGE", "STDEV", "SUM", "COUNT":
+		return true
+	}
+	return false
 }
 
 func isSelector(node ast.Expr) bool { _, ok := node.(*ast.SelectorExpr); return ok }

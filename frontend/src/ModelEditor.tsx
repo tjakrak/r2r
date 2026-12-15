@@ -87,10 +87,10 @@ type DataSample = {
   description?: string;
   source: 'sql' | 'static';
   dataSourceId?: string;
-  query: string;
+  query?: string;
   columns?: DataSampleColumn[];
   rows?: Record<string, string | number | boolean | null>[];
-  limit: number;
+  limit?: number;
 };
 type Source = {
   id: string;
@@ -293,15 +293,16 @@ function SQLQueryTester({
   references,
 }: {
   dataSourceId?: string;
-  query: string;
+  query?: string;
   queryType: 'parameter' | 'data_sample';
   dataType?: 'string' | 'number' | 'boolean';
   columns?: DataSampleColumn[];
   limit?: number;
   references: SQLReference[];
 }) {
+  const safeQuery = query || '';
   const referencedNames = Array.from(
-    new Set(Array.from(query.matchAll(/@([A-Za-z_][A-Za-z0-9_]*)/g), (match) => match[1])),
+    new Set(Array.from(safeQuery.matchAll(/@([A-Za-z_][A-Za-z0-9_]*)/g), (match) => match[1])),
   );
   const referenced = referencedNames.map(
     (name) =>
@@ -338,7 +339,7 @@ function SQLQueryTester({
     );
 
   const test = async () => {
-    if (!dataSourceId || !query.trim()) return;
+    if (!dataSourceId || !safeQuery.trim()) return;
     setTesting(true);
     setError('');
     setResult(undefined);
@@ -351,7 +352,7 @@ function SQLQueryTester({
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             queryType,
-            query,
+            query: safeQuery,
             inputs: convertedInputs(),
             dataType,
             columns: columns || [],
@@ -383,7 +384,7 @@ function SQLQueryTester({
         <button
           type="button"
           className="secondary"
-          disabled={testing || !dataSourceId || !query.trim() || missingInput}
+          disabled={testing || !dataSourceId || !safeQuery.trim() || missingInput}
           onClick={test}
         >
           <Code2 /> {testing ? 'Testing…' : 'Run test'}
@@ -801,6 +802,19 @@ function formatExpression(expression: string) {
 
 function expressionItemDescription(label: string, template: string) {
   const functionName = template.match(/^([A-Za-z_][A-Za-z0-9_]*)\s*\(/)?.[1]?.toUpperCase();
+  if (functionName && !template.includes('@sample.column')) {
+    const listDescriptions: Record<string, string> = {
+      AVG: 'Averages two or more numerical values; ignores NULL.',
+      MAX: 'Returns the largest of two or more numerical values; ignores NULL.',
+      MEDIAN: 'Returns the median of two or more numerical values; ignores NULL.',
+      MIN: 'Returns the smallest of two or more numerical values; ignores NULL.',
+      RANGE: 'Returns maximum minus minimum for two or more numerical values; ignores NULL.',
+      STDEV: 'Returns the population standard deviation of two or more numerical values; ignores NULL.',
+      SUM: 'Adds two or more numerical values; ignores NULL.',
+      COUNT: 'Counts non-NULL values from two or more arguments.',
+    };
+    if (listDescriptions[functionName]) return listDescriptions[functionName];
+  }
   if (functionName && functionHelp[functionName]) return functionHelp[functionName].description;
   const descriptions: Record<string, string> = {
     Add: 'Adds two numerical values.',
@@ -840,7 +854,7 @@ const expressionGroups = [
     ],
   },
   {
-    name: 'Aggregate functions',
+    name: 'Column aggregates',
     items: [
       ['Average', 'AVG(@sample.column)'],
       ['Maximum', 'MAX(@sample.column)'],
@@ -856,15 +870,23 @@ const expressionGroups = [
     name: 'Math functions',
     items: [
       ['Absolute', 'ABS(@value)'],
+      ['Average values', 'AVG(@first, @second)'],
       ['Ceiling', 'CEIL(@value)'],
       ['Cosine', 'COS(@value)'],
+      ['Count values', 'COUNT(@first, @second)'],
       ['Exponential', 'EXP(@value)'],
       ['Floor', 'FLOOR(@value)'],
       ['Natural log', 'LOG(@value)'],
+      ['Maximum values', 'MAX(@first, @second)'],
+      ['Median values', 'MEDIAN(@first, @second)'],
+      ['Minimum values', 'MIN(@first, @second)'],
       ['Power', 'POW(@value, exponent)'],
+      ['Range of values', 'RANGE(@first, @second)'],
       ['Round', 'ROUND(@value, decimal_places)'],
       ['Sine', 'SIN(@value)'],
       ['Square root', 'SQRT(@value)'],
+      ['Standard deviation of values', 'STDEV(@first, @second)'],
+      ['Sum values', 'SUM(@first, @second)'],
       ['Tangent', 'TAN(@value)'],
     ],
   },
@@ -2001,14 +2023,14 @@ export default function ModelEditor({
                       !pendingSample.key.trim() ||
                       (pendingSample.source === 'sql' &&
                         (!pendingSample.dataSourceId ||
-                          !pendingSample.query.trim() ||
+                          !pendingSample.query?.trim() ||
                           !pendingSample.columns?.length ||
                           pendingSample.columns.some((column) => !column.name.trim()))) ||
                       (pendingSample.source === 'static' &&
                         (!pendingSample.columns?.length ||
                           pendingSample.columns.some((column) => !column.name.trim()) ||
                           !pendingSample.rows?.length)) ||
-                      pendingSample.limit < 1
+                      (pendingSample.source === 'sql' && (pendingSample.limit ?? 0) < 1)
                     }
                     onClick={() => {
                       setForm({ ...form, dataSamples: [...form.dataSamples, pendingSample] });
@@ -3175,7 +3197,8 @@ function DataSampleCard({
                     ...sample,
                     source,
                     dataSourceId: source === 'sql' ? sample.dataSourceId : undefined,
-                    query: source === 'sql' ? sample.query : '',
+                    query: source === 'sql' ? sample.query || '' : '',
+                    limit: source === 'sql' ? sample.limit || 10 : undefined,
                     columns:
                       source === 'static' && !sample.columns?.length
                         ? [{ name: 'column_name', type: 'string' }]
@@ -3191,18 +3214,20 @@ function DataSampleCard({
                 <option value="static">Static table</option>
               </select>
             </label>
-            <label>
-              <span className="field-label">
-                <span>Record limit</span>
-                <b className="required-badge">Required</b>
-              </span>
-              <input
-                type="number"
-                min="1"
-                value={sample.limit}
-                onChange={(e) => onChange({ ...sample, limit: +e.target.value })}
-              />
-            </label>
+            {sample.source === 'sql' && (
+              <label>
+                <span className="field-label">
+                  <span>Record limit</span>
+                  <b className="required-badge">Required</b>
+                </span>
+                <input
+                  type="number"
+                  min="1"
+                  value={sample.limit ?? 10}
+                  onChange={(e) => onChange({ ...sample, limit: +e.target.value })}
+                />
+              </label>
+            )}
             <label className="span-three">
               Description (optional)
               <input
@@ -3237,7 +3262,7 @@ function DataSampleCard({
                     <b className="required-badge">Required</b>
                   </span>
                   <SQLAutocomplete
-                    value={sample.query}
+                    value={sample.query || ''}
                     onChange={(query) => onChange({ ...sample, query })}
                     references={[
                       ...externalInputs
@@ -3277,7 +3302,7 @@ function DataSampleCard({
                             onClick={() =>
                               onChange({
                                 ...sample,
-                                query: `${sample.query}${sample.query ? ' ' : ''}@${input.name}`,
+                                query: `${sample.query || ''}${sample.query ? ' ' : ''}@${input.name}`,
                               })
                             }
                           >
@@ -3293,7 +3318,7 @@ function DataSampleCard({
                             onClick={() =>
                               onChange({
                                 ...sample,
-                                query: `${sample.query}${sample.query ? ' ' : ''}@${parameter.key}`,
+                                query: `${sample.query || ''}${sample.query ? ' ' : ''}@${parameter.key}`,
                               })
                             }
                           >
@@ -3306,7 +3331,7 @@ function DataSampleCard({
                 <SQLSampleSchemaEditor sample={sample} onChange={onChange} />
                 <SQLQueryTester
                   dataSourceId={sample.dataSourceId}
-                  query={sample.query}
+                  query={sample.query || ''}
                   queryType="data_sample"
                   columns={sample.columns}
                   limit={sample.limit}
@@ -5081,16 +5106,11 @@ function ParameterSourceEditor({
               source: `Data sample · ${sample.source}`,
               kind: 'sample' as const,
               description: sample.description,
-              definition: sample.source === 'sql' ? sample.query : `${sample.rows?.length || 0} static rows`,
+              definition: sample.source === 'sql' ? sample.query || '' : `${sample.rows?.length || 0} static rows`,
               definitionLabel: sample.source === 'sql' ? 'SQL query' : 'Data',
             })),
             ...samples.flatMap((sample) =>
               (sample.columns || [])
-                .filter((column) => {
-                  if ((parameter.dataType || 'number') === 'number')
-                    return column.type === 'number';
-                  return column.type === (parameter.dataType || 'number');
-                })
                 .map((column) => ({
                   name: `${sample.key}.${column.name}`,
                   source: `Data sample column · ${column.type}`,

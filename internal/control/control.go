@@ -77,8 +77,20 @@ type DataSampleDefinition struct {
 	Query        string                       `json:"query,omitempty"`
 	Columns      []DataSampleColumnDefinition `json:"columns,omitempty"`
 	Rows         []map[string]interface{}     `json:"rows,omitempty"`
-	Limit        int                          `json:"limit"`
+	Limit        int                          `json:"limit,omitempty"`
 }
+
+// A row limit applies only to SQL samples. Continue accepting legacy static
+// definitions with a limit, but omit that unused field from model JSON.
+func (sample DataSampleDefinition) MarshalJSON() ([]byte, error) {
+	type sampleJSON DataSampleDefinition
+	encoded := sampleJSON(sample)
+	if sample.Source == "static" {
+		encoded.Limit = 0
+	}
+	return json.Marshal(encoded)
+}
+
 type DataSampleColumnDefinition struct {
 	Name string `json:"name"`
 	Type string `json:"type"`
@@ -428,7 +440,7 @@ func ResolveModelWithLimitCollector(model Model, context, supplied map[string]in
 		}
 		if sample, exists := dataSamples[nodeID]; exists {
 			if rows, supplied := suppliedSamples[sample.Key]; supplied {
-				if len(rows) > sample.Limit {
+				if sample.Source == "sql" && len(rows) > sample.Limit {
 					rows = rows[:sample.Limit]
 				}
 				rows, resolveErr := validateResolvedDataSampleRows(sample, rows)
@@ -439,9 +451,6 @@ func ResolveModelWithLimitCollector(model Model, context, supplied map[string]in
 				resolvedNodes[nodeID] = true
 			} else if sample.Source == "static" {
 				rows := append([]map[string]interface{}{}, sample.Rows...)
-				if len(rows) > sample.Limit {
-					rows = rows[:sample.Limit]
-				}
 				rows, resolveErr := validateResolvedDataSampleRows(sample, rows)
 				if resolveErr != nil {
 					return nil, nil, nil, resolveErr
@@ -1372,7 +1381,7 @@ func ValidateModel(model Model) error {
 				return err
 			}
 		}
-		if sample.Limit < 1 {
+		if sample.Source == "sql" && sample.Limit < 1 {
 			return fmt.Errorf("data sample %s needs a positive record limit", sample.Key)
 		}
 	}
