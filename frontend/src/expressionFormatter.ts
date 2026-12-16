@@ -68,7 +68,9 @@ function matchingParentheses(tokens: string[]): Map<number, number> | null {
   return closing;
 }
 
-function keepInline(tokens: string[], open: number, close: number, depth: number): boolean {
+function shouldExpandCall(tokens: string[], open: number, close: number, depth: number): boolean {
+  const functionName = tokens[open - 1] || '';
+  if (!functionNamePattern.test(functionName)) return false;
   const call = tokens.slice(open - 1, close + 1);
   if (
     tokens
@@ -77,12 +79,12 @@ function keepInline(tokens: string[], open: number, close: number, depth: number
         (token) => token === '(' || token === ')' || comparisonOrLogical.has(token.toUpperCase()),
       )
   )
-    return false;
+    return true;
   const approximateWidth =
     call.join('').length +
     call.filter((token) => token === ',').length +
     call.filter((token) => binaryOperators.has(token)).length * 2;
-  return approximateWidth + depth * 2 <= inlineLimit;
+  return approximateWidth + depth * 2 > inlineLimit;
 }
 
 function isUnary(token: string, previous: string): boolean {
@@ -114,9 +116,8 @@ export function formatExpression(expression: string): string {
   tokens.forEach((token, index) => {
     const previous = tokens[index - 1] || '';
     if (token === '(') {
-      const isFunction = functionNamePattern.test(previous);
-      const expanded = isFunction && !keepInline(tokens, index, pairs.get(index)!, depth);
-      output = output.trimEnd() + '(';
+      const expanded = shouldExpandCall(tokens, index, pairs.get(index)!, depth);
+      output += '(';
       frames.push({ expanded });
       if (expanded) {
         depth++;

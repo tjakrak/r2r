@@ -1705,9 +1705,9 @@ function Documentation() {
                 <pre>{`ROUND(ABS(@target_cd - @measured_cd), 3)`}</pre>
               </article>
               <article>
-                <strong>Aggregate supplied values</strong>
-                <span>Pass two or more comma-separated expressions without brackets. Numerical functions ignore NULL; COUNT counts non-NULL values of any type.</span>
-                <pre>{`MIN(@target_cd - 3, 5, @measured_cd + 5)\nAVG(@first, @second, @third)\nCOUNT(@recipe, @fallback, "default")`}</pre>
+                <strong>List functions</strong>
+                <span>Use a sample column or two or more comma-separated values. Numerical functions ignore NULL; COUNT counts non-NULL values of any type.</span>
+                <pre>{`MIN(@history.measurement)\nMIN(@target_cd - 3, 5, @measured_cd + 5)\nCOUNT(@recipe, @fallback, "default")`}</pre>
               </article>
               <article>
                 <strong>String functions</strong>

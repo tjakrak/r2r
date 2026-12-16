@@ -760,16 +760,18 @@ function expressionItemDescription(label: string, template: string) {
   const functionName = template.match(/^([A-Za-z_][A-Za-z0-9_]*)\s*\(/)?.[1]?.toUpperCase();
   if (functionName && !template.includes('@sample.column')) {
     const listDescriptions: Record<string, string> = {
-      AVG: 'Averages two or more numerical values; ignores NULL.',
-      MAX: 'Returns the largest of two or more numerical values; ignores NULL.',
-      MEDIAN: 'Returns the median of two or more numerical values; ignores NULL.',
-      MIN: 'Returns the smallest of two or more numerical values; ignores NULL.',
-      RANGE: 'Returns maximum minus minimum for two or more numerical values; ignores NULL.',
-      STDEV: 'Returns the population standard deviation of two or more numerical values; ignores NULL.',
-      SUM: 'Adds two or more numerical values; ignores NULL.',
-      COUNT: 'Counts non-NULL values from two or more arguments.',
+      AVG: 'Averages non-NULL numbers.',
+      MAX: 'Returns the largest non-NULL number.',
+      MEDIAN: 'Returns the median of non-NULL numbers.',
+      MIN: 'Returns the smallest non-NULL number.',
+      RANGE: 'Returns the difference between the largest and smallest non-NULL numbers.',
+      STDEV: 'Returns the population standard deviation of non-NULL numbers.',
+      SUM: 'Adds non-NULL numbers.',
+      COUNT: 'Counts non-NULL values.',
     };
-    if (listDescriptions[functionName]) return listDescriptions[functionName];
+    if (listDescriptions[functionName]) {
+      return `${listDescriptions[functionName]} A sample column also works: ${functionName}(@sample.column).`;
+    }
   }
   if (functionName && functionHelp[functionName]) return functionHelp[functionName].description;
   const descriptions: Record<string, string> = {
@@ -810,39 +812,31 @@ const expressionGroups = [
     ],
   },
   {
-    name: 'Column aggregates',
+    name: 'List functions',
     items: [
-      ['Average', 'AVG(@sample.column)'],
-      ['Maximum', 'MAX(@sample.column)'],
-      ['Median', 'MEDIAN(@sample.column)'],
-      ['Minimum', 'MIN(@sample.column)'],
-      ['Range', 'RANGE(@sample.column)'],
-      ['Standard deviation', 'STDEV(@sample.column)'],
-      ['Sum', 'SUM(@sample.column)'],
-      ['Count', 'COUNT(@sample.column)'],
+      ['Average', 'AVG(@a, @b, ..., @z)', 'AVG(@a, @b)'],
+      ['Maximum', 'MAX(@a, @b, ..., @z)', 'MAX(@a, @b)'],
+      ['Median', 'MEDIAN(@a, @b, ..., @z)', 'MEDIAN(@a, @b)'],
+      ['Minimum', 'MIN(@a, @b, ..., @z)', 'MIN(@a, @b)'],
+      ['Range', 'RANGE(@a, @b, ..., @z)', 'RANGE(@a, @b)'],
+      ['Standard deviation', 'STDEV(@a, @b, ..., @z)', 'STDEV(@a, @b)'],
+      ['Sum', 'SUM(@a, @b, ..., @z)', 'SUM(@a, @b)'],
+      ['Count', 'COUNT(@a, @b, ..., @z)', 'COUNT(@a, @b)'],
     ],
   },
   {
     name: 'Math functions',
     items: [
       ['Absolute', 'ABS(@value)'],
-      ['Average values', 'AVG(@first, @second)'],
       ['Ceiling', 'CEIL(@value)'],
       ['Cosine', 'COS(@value)'],
-      ['Count values', 'COUNT(@first, @second)'],
       ['Exponential', 'EXP(@value)'],
       ['Floor', 'FLOOR(@value)'],
       ['Natural log', 'LOG(@value)'],
-      ['Maximum values', 'MAX(@first, @second)'],
-      ['Median values', 'MEDIAN(@first, @second)'],
-      ['Minimum values', 'MIN(@first, @second)'],
       ['Power', 'POW(@value, exponent)'],
-      ['Range of values', 'RANGE(@first, @second)'],
       ['Round', 'ROUND(@value, decimal_places)'],
       ['Sine', 'SIN(@value)'],
       ['Square root', 'SQRT(@value)'],
-      ['Standard deviation of values', 'STDEV(@first, @second)'],
-      ['Sum values', 'SUM(@first, @second)'],
       ['Tangent', 'TAN(@value)'],
     ],
   },
@@ -1026,8 +1020,18 @@ function ExpressionPopupEditor({
               <main>
                 <div className="expression-function-list">
                   <h4>{group.name}</h4>
-                  {group.items.map(([label, template]) => (
-                    <button type="button" key={label} onClick={() => insert(template)}>
+                  {group.name === 'List functions' && (
+                    <p className="expression-function-note">
+                      List functions accept two or more values, or one data-sample column. For
+                      example, <code>MAX(@history.measurement)</code>.
+                    </p>
+                  )}
+                  {group.items.map(([label, template, insertionTemplate]) => (
+                    <button
+                      type="button"
+                      key={label}
+                      onClick={() => insert(insertionTemplate || template)}
+                    >
                       <strong>{label}</strong>
                       <code>{template}</code>
                       <span>{expressionItemDescription(label, template)}</span>
